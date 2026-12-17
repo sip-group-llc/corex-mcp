@@ -94,6 +94,17 @@ class StdioProtocolTest(unittest.TestCase):
                     denied = send('tools/call', {'name': name, 'arguments': args}, identifier)['result']
                     self.assertTrue(denied['isError'])
                 self.assertEqual(len(requests), 1)
+                page = {'name': 'list_assets', 'arguments': {'limit': 10, 'offset': 20}}
+                listed = send('tools/call', page, 7)['result']
+                self.assertFalse(listed.get('isError'))
+                self.assertEqual(requests[-1][1]['params'], page)
+                quote = {'name': 'estimate_studio', 'arguments': {
+                    'toolId': 'generate-image', 'input': {'prompt': 'Test', 'sourceImage': None},
+                }}
+                estimate = send('tools/call', quote, 8)['result']
+                self.assertFalse(estimate.get('isError'))
+                self.assertEqual(requests[-1][1]['params']['arguments']['input'], {'prompt': 'Test'})
+                self.assertEqual(len(requests), 3)
                 proc.stdin.close()
                 proc.wait(timeout=15)
                 self.assertEqual(proc.returncode, 0, proc.stderr.read()[-1500:])

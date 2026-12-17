@@ -881,6 +881,14 @@
             "type": "string",
             "description": "Proporção do filme."
           },
+          "modelId": {
+            "type": "string",
+            "description": "Id do modelo no catálogo do Studio. Ausente = padrão da conta."
+          },
+          "confirmed": {
+            "type": "boolean",
+            "description": "Explicit confirmation of the estimated cost; never overrides budget limits."
+          },
           "maxCredits": {
             "type": "number",
             "description": "Explicit credit ceiling accepted from estimate_generation; required for generation."
@@ -913,7 +921,7 @@
           },
           "action": {
             "type": "string",
-            "description": "Id da ação do Director."
+            "description": "Id da ação do Director (change_camera_angle, make_more_cinematic, add_slow_motion, change_lighting, replace_character, extend_scene, shorten_scene, add_transition, change_background, make_darker, regenerate_shot, add_scene, remove_scene, reorder_scenes)."
           },
           "args": {
             "type": "object",
@@ -1060,10 +1068,21 @@
     },
     {
       "name": "list_characters",
-      "description": "Lista personagens do workspace para integração UGC.",
+      "description": "Lista personagens do workspace. Passe nextOffset em offset para continuar.",
       "inputSchema": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "limit": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "offset": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100000
+          }
+        },
         "required": [],
         "additionalProperties": false
       },
@@ -1073,11 +1092,18 @@
           {
             "type": "object",
             "properties": {
+              "nextOffset": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "items": {
                 "type": "array"
               }
             },
             "required": [
+              "nextOffset",
               "items"
             ]
           },
@@ -1103,10 +1129,21 @@
     },
     {
       "name": "list_assets",
-      "description": "Lista até 100 referências recentes autorizadas.",
+      "description": "Lista referências do workspace. Passe nextOffset em offset para continuar.",
       "inputSchema": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "limit": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "offset": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100000
+          }
+        },
         "required": [],
         "additionalProperties": false
       },
@@ -1116,11 +1153,18 @@
           {
             "type": "object",
             "properties": {
+              "nextOffset": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "items": {
                 "type": "array"
               }
             },
             "required": [
+              "nextOffset",
               "items"
             ]
           },
@@ -1352,6 +1396,22 @@
                     },
                     "action": {
                       "type": "string",
+                      "enum": [
+                        "reference",
+                        "hold-up",
+                        "bring-close",
+                        "rotate",
+                        "point",
+                        "apply",
+                        "use",
+                        "unbox",
+                        "reveal",
+                        "before-after",
+                        "try-on",
+                        "table",
+                        "hands-free"
+                      ],
+                      "description": "Actions requiring a product frame: hold-up, bring-close, rotate, point, apply, use, unbox, reveal, before-after, try-on, table",
                       "maxLength": 40
                     },
                     "framing": {
@@ -1893,7 +1953,277 @@
           },
           "input": {
             "type": "object",
-            "description": "Typed Studio input, including media references as {key}. Server DTOs and ownership checks apply."
+            "description": "Use fields and required capability from list_studio_tools. Check model constraints via list_models.",
+            "properties": {
+              "sourceImage": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Use assetId from list_assets or an existing upload key, never a signed URL.",
+                "oneOf": [
+                  {
+                    "required": [
+                      "assetId"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "key"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "assetId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400
+                  },
+                  "mimeType": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                }
+              },
+              "maskImage": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Use assetId from list_assets or an existing upload key, never a signed URL.",
+                "oneOf": [
+                  {
+                    "required": [
+                      "assetId"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "key"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "assetId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400
+                  },
+                  "mimeType": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                }
+              },
+              "sourceVideo": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Use assetId from list_assets or an existing upload key, never a signed URL.",
+                "oneOf": [
+                  {
+                    "required": [
+                      "assetId"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "key"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "assetId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400
+                  },
+                  "mimeType": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                }
+              },
+              "firstFrame": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Use assetId from list_assets or an existing upload key, never a signed URL.",
+                "oneOf": [
+                  {
+                    "required": [
+                      "assetId"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "key"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "assetId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400
+                  },
+                  "mimeType": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                }
+              },
+              "lastFrame": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Use assetId from list_assets or an existing upload key, never a signed URL.",
+                "oneOf": [
+                  {
+                    "required": [
+                      "assetId"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "key"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "assetId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400
+                  },
+                  "mimeType": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                }
+              },
+              "audioTrack": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Use assetId from list_assets or an existing upload key, never a signed URL.",
+                "oneOf": [
+                  {
+                    "required": [
+                      "assetId"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "key"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "assetId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400
+                  },
+                  "mimeType": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                }
+              },
+              "referenceAudio": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Use assetId from list_assets or an existing upload key, never a signed URL.",
+                "oneOf": [
+                  {
+                    "required": [
+                      "assetId"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "key"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "assetId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400
+                  },
+                  "mimeType": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                }
+              },
+              "referenceImages": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "Use assetId from list_assets or an existing upload key, never a signed URL.",
+                  "oneOf": [
+                    {
+                      "required": [
+                        "assetId"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "key"
+                      ]
+                    }
+                  ],
+                  "properties": {
+                    "assetId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "key": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    },
+                    "mimeType": {
+                      "type": "string",
+                      "maxLength": 120
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "required": [
@@ -1953,7 +2283,277 @@
           },
           "input": {
             "type": "object",
-            "description": "Typed Studio input, including media references as {key}. Server DTOs and ownership checks apply."
+            "description": "Use fields and required capability from list_studio_tools. Check model constraints via list_models.",
+            "properties": {
+              "sourceImage": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Use assetId from list_assets or an existing upload key, never a signed URL.",
+                "oneOf": [
+                  {
+                    "required": [
+                      "assetId"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "key"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "assetId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400
+                  },
+                  "mimeType": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                }
+              },
+              "maskImage": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Use assetId from list_assets or an existing upload key, never a signed URL.",
+                "oneOf": [
+                  {
+                    "required": [
+                      "assetId"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "key"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "assetId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400
+                  },
+                  "mimeType": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                }
+              },
+              "sourceVideo": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Use assetId from list_assets or an existing upload key, never a signed URL.",
+                "oneOf": [
+                  {
+                    "required": [
+                      "assetId"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "key"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "assetId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400
+                  },
+                  "mimeType": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                }
+              },
+              "firstFrame": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Use assetId from list_assets or an existing upload key, never a signed URL.",
+                "oneOf": [
+                  {
+                    "required": [
+                      "assetId"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "key"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "assetId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400
+                  },
+                  "mimeType": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                }
+              },
+              "lastFrame": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Use assetId from list_assets or an existing upload key, never a signed URL.",
+                "oneOf": [
+                  {
+                    "required": [
+                      "assetId"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "key"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "assetId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400
+                  },
+                  "mimeType": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                }
+              },
+              "audioTrack": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Use assetId from list_assets or an existing upload key, never a signed URL.",
+                "oneOf": [
+                  {
+                    "required": [
+                      "assetId"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "key"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "assetId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400
+                  },
+                  "mimeType": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                }
+              },
+              "referenceAudio": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Use assetId from list_assets or an existing upload key, never a signed URL.",
+                "oneOf": [
+                  {
+                    "required": [
+                      "assetId"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "key"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "assetId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400
+                  },
+                  "mimeType": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                }
+              },
+              "referenceImages": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "Use assetId from list_assets or an existing upload key, never a signed URL.",
+                  "oneOf": [
+                    {
+                      "required": [
+                        "assetId"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "key"
+                      ]
+                    }
+                  ],
+                  "properties": {
+                    "assetId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "key": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    },
+                    "mimeType": {
+                      "type": "string",
+                      "maxLength": 120
+                    }
+                  }
+                }
+              }
+            }
           },
           "maxCredits": {
             "type": "number",
