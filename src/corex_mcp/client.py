@@ -22,6 +22,7 @@ DEFAULT_CREDENTIALS = (Path(os.environ.get('LOCALAPPDATA', Path.home()/'AppData/
 UGC_TOOLS = {'get_integration_context', 'list_models', 'list_characters', 'list_assets', 'get_asset', 'add_asset',
              'prepare_ugc_campaign', 'quote_ugc_video', 'generate_ugc_video', 'get_ugc_operation', 'cancel_ugc_operation',
              'get_job', 'quote_ugc_captions', 'generate_ugc_captions'}
+MEDIA_FIELDS = ('sourceImage', 'maskImage', 'sourceVideo', 'firstFrame', 'lastFrame', 'audioTrack', 'referenceAudio')
 MIME = {'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif','.avif':'image/avif',
         '.mp4':'video/mp4','.mov':'video/quicktime','.webm':'video/webm','.mkv':'video/x-matroska',
         '.mp3':'audio/mpeg','.wav':'audio/wav','.m4a':'audio/mp4','.aac':'audio/aac','.ogg':'audio/ogg','.weba':'audio/webm'}
@@ -36,6 +37,48 @@ def credential_path(explicit=None):
 
 def catalog():
     return json.loads(files('corex_mcp').joinpath('catalog.json').read_text(encoding='utf-8'))['tools']
+
+
+def _studio_arguments(arguments):
+    """Older clients serialize absent media as null. Never discard invalid references."""
+    if not isinstance(arguments, dict) or not isinstance(arguments.get('input'), dict):
+        return arguments
+
+    def media(ref):
+        if isinstance(ref, dict) and 'mimeType' in ref and ref['mimeType'] is None:
+            return {k: v for k, v in ref.items() if k != 'mimeType'}
+        return ref
+
+    inputs = arguments['input'].copy()
+    for field in (*MEDIA_FIELDS, 'referenceImages'):
+        if field not in inputs:
+            continue
+        value = inputs[field]
+        if value is None:
+            del inputs[field]
+        elif field == 'referenceImages':
+            if isinstance(value, list):
+                inputs[field] = [media(item) for item in value]
+        else:
+            inputs[field] = media(value)
+    return {**arguments, 'input': inputs}
+
+
+def _schema_contract(tool):
+    # Compare data only. Remote schemas never control validation or tool execution.
+    def without_descriptions(value):
+        if isinstance(value, list):
+            return [without_descriptions(item) for item in value]
+        if isinstance(value, dict):
+            return {k: without_descriptions(v) for k, v in value.items()
+                    if not (k == 'description' and isinstance(v, str))}
+        return value
+
+    inputs = without_descriptions(tool.get('inputSchema'))
+    if isinstance(inputs, dict):
+        # CoreX enforces a closed argument list even when this keyword is absent.
+        inputs.setdefault('additionalProperties', False)
+    return inputs, without_descriptions(tool.get('outputSchema'))
 
 
 def sanitize(value, token=''):
@@ -112,9 +155,15 @@ class CoreX:
     def call(self, name, arguments):
         operation=self.operations.get(name)
         if operation is None:raise CoreXError('tool','Tool is unavailable for this integration scope.')
+        if name in ('estimate_studio', 'generate_studio'):
+            arguments = _studio_arguments(arguments)
         try:jsonschema.Draft202012Validator(operation['inputSchema']).validate(arguments)
         except jsonschema.ValidationError as error:
-            raise CoreXError('arguments','Invalid input at '+'.'.join(map(str,error.absolute_path))) from None
+            path = list(map(str, error.absolute_path))
+            if error.validator == 'required':
+                # Use field names from the local contract, never the raw validation message or value.
+                path.append(next(key for key in error.validator_value if key not in error.instance))
+            raise CoreXError('arguments', 'Invalid input at ' + ('.'.join(path) or 'arguments')) from None
         if name=='upload_file':return self.upload(arguments['file_path'])
         result=self.rpc('tools/call',{'name':name,'arguments':arguments},uncertain=not operation['read_only'])
         if not isinstance(result.get('content'),list):raise CoreXError('protocol','Missing MCP result content.',uncertain=not operation['read_only'])
@@ -122,9 +171,15 @@ class CoreX:
 
     def status(self):
         result=self.rpc('tools/list')
-        names={t.get('name') for t in result.get('tools',[]) if isinstance(t,dict)}
+        tools = result.get('tools')
+        if not isinstance(tools, list):
+            raise CoreXError('protocol', 'Missing CoreX tool list.')
+        remote = {t['name']: t for t in tools if isinstance(t, dict) and isinstance(t.get('name'), str)}
         expected=set(self.operations)-{'upload_file'}
-        return {'remote_tools':len(names),'missing_tools':sorted(expected-names),'upload_enabled':self.upload_root is not None}
+        changed = sorted(name for name in expected & remote.keys()
+                         if _schema_contract(self.operations[name]) != _schema_contract(remote[name]))
+        return {'remote_tools': len(remote), 'missing_tools': sorted(expected - remote.keys()),
+                'schema_mismatches': changed, 'upload_enabled': self.upload_root is not None}
 
     @contextmanager
     def _snapshot(self, filename):

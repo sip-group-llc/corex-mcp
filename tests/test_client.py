@@ -1,4 +1,5 @@
 import base64
+from copy import deepcopy
 import json
 from pathlib import Path
 import tempfile
@@ -33,6 +34,109 @@ class ClientTest(unittest.TestCase):
         self.addCleanup(client.close)
         self.assertEqual(set(client.operations),UGC_TOOLS|{'upload_file'})
         for item in catalog():jsonschema.Draft202012Validator.check_schema(item['inputSchema'])
+
+    def test_library_pagination_and_next_offset(self):
+        client = self.client()
+        for name in ('list_assets', 'list_characters'):
+            with self.subTest(name=name):
+                page = {'limit': 100, 'offset': 100}
+                client.call(name, page)
+                self.assertEqual(json.loads(self.calls[-1].content)['params']['arguments'], page)
+                schema = jsonschema.Draft202012Validator(client.operations[name]['outputSchema'])
+                for offset in (200, None):
+                    schema.validate({'items': [], 'nextOffset': offset})
+                self.assertFalse(schema.is_valid({'items': [], 'nextOffset': 'wrong'}))
+                for invalid in ({'limit': 101}, {'limit': 0}, {'offset': -1}, {'offset': 100001}):
+                    with self.assertRaises(CoreXError):
+                        client.call(name, invalid)
+        self.assertEqual(len(self.calls), 2)
+
+    def test_storyboard_optional_model_and_confirmation_do_not_replace_spending_controls(self):
+        client = self.client()
+        story = {'brief': 'Test', 'projectId': 'fixture', 'idempotencyKey': 'abc', 'maxCredits': 1}
+        for extra in ({'modelId': 'test'}, {'confirmed': False}, {'modelId': 'test', 'confirmed': True}):
+            with self.subTest(extra=extra):
+                args = {**story, **extra}
+                client.call('create_storyboard', args)
+                self.assertEqual(json.loads(self.calls[-1].content)['params']['arguments'], args)
+        for required in ('maxCredits', 'idempotencyKey'):
+            with self.assertRaises(CoreXError):
+                client.call('create_storyboard', {k: v for k, v in args.items() if k != required})
+        with self.assertRaises(CoreXError):
+            client.call('create_storyboard', {**story, 'confirmed': 'yes'})
+        self.assertEqual(len(self.calls), 3)
+
+    def test_optional_null_media_only_are_omitted_without_mutating_arguments(self):
+        client = self.client()
+        for name in ('estimate_studio', 'generate_studio'):
+            with self.subTest(name=name):
+                inputs = dict.fromkeys(['sourceVideo', 'maskImage', 'firstFrame', 'lastFrame',
+                                        'audioTrack', 'referenceAudio'])
+                inputs.update(prompt='Test', seed=None, sourceImage={'assetId': 'photo', 'mimeType': None},
+                              referenceImages=[{'key': 'a.png', 'mimeType': None}, {'assetId': 'b'}])
+                args = {'toolId': 'image-editor', 'input': inputs}
+                if name == 'generate_studio':
+                    args.update(maxCredits=1, idempotencyKey='test')
+                original = deepcopy(args)
+                client.call(name, args)
+                self.assertEqual(args, original)
+                sent = json.loads(self.calls[-1].content)['params']['arguments']['input']
+                self.assertEqual(sent, {'prompt': 'Test', 'seed': None, 'sourceImage': {'assetId': 'photo'},
+                                        'referenceImages': [{'key': 'a.png'}, {'assetId': 'b'}]})
+                client.call(name, {**args, 'input': {'prompt': 'Test', 'sourceImage': None, 'referenceImages': None}})
+                self.assertEqual(json.loads(self.calls[-1].content)['params']['arguments']['input'], {'prompt': 'Test'})
+
+    def test_invalid_media_and_unknown_ugc_actions_never_sent(self):
+        client = self.client()
+        for inputs in ({'sourceImage': {'key': 'a', 'assetId': 'b'}}, {'sourceImage': {'key': None}},
+                       {'sourceImage': {'key': 'a', 'mimeType': 123}}, {'referenceImages': [None]},
+                       {'referenceImages': [{'key': 'a', 'unknown': None}]}):
+            with self.subTest(inputs=inputs), self.assertRaises(CoreXError):
+                client.call('estimate_studio', {'toolId': 'image-editor', 'input': inputs})
+        scene = {'id': 's1', 'language': 'pt', 'script': 'Test', 'action': 'talk'}
+        request = {'schemaVersion': 1, 'requestId': 'r1', 'scriptRevision': 1, 'campaignId': 'c1',
+                   'aspectRatio': '9:16', 'scenes': [scene]}
+        with self.assertRaises(CoreXError):
+            client.call('quote_ugc_video', {'request': request})
+        self.assertEqual(self.calls, [])
+        scene['action'] = 'hands-free'
+        client.call('quote_ugc_video', {'request': request})
+
+    def test_status_detects_changed_schemas_without_adopting_remote_tools(self):
+        client = self.client()
+        remote = {tool['name']: tool for tool in catalog()}
+        for tool in remote.values():
+            del tool['inputSchema']['additionalProperties']
+        remote['get_job']['inputSchema']['properties']['jobId']['description'] = 'Only text changed'
+        self.handler = lambda request: httpx.Response(200, json={
+            'jsonrpc': '2.0', 'id': json.loads(request.content)['id'],
+            'result': {'tools': list(remote.values())},
+        })
+        self.assertEqual(client.status()['schema_mismatches'], [])
+        del remote['list_assets']['inputSchema']['properties']['limit']
+        del remote['list_characters']['outputSchema']
+        del remote['get_job']
+        remote['get_balance'] = {'name': 'get_balance', 'inputSchema': {}}
+        status = client.status()
+        self.assertEqual(status['missing_tools'], ['get_job'])
+        self.assertEqual(status['schema_mismatches'], ['list_assets', 'list_characters'])
+        self.assertNotIn('get_balance', client.operations)
+        self.assertEqual(len(self.calls), 2)
+
+    def test_missing_argument_names_are_actionable_before_transport(self):
+        client = self.client()
+        for name, args, field in [
+            ('get_job', {}, 'jobId'),
+            ('get_asset', {}, 'assetId'),
+            ('quote_ugc_video', {'request': {}}, 'request.schemaVersion'),
+            ('get_integration_context', {'unexpected': 'private'}, 'arguments'),
+        ]:
+            with self.subTest(name=name):
+                with self.assertRaises(CoreXError) as raised:
+                    client.call(name, args)
+                self.assertEqual(raised.exception.code, 'arguments')
+                self.assertEqual(raised.exception.message, 'Invalid input at ' + field)
+        self.assertEqual(self.calls, [])
 
     def test_only_scoped_tokens_and_safe_origins(self):
         for token in ['corex_ag_'+'a'*43,'jwt','corex_studio_a','corex_studio_'+'a'*43+'\r\nX: y']:
